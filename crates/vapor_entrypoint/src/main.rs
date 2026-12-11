@@ -183,20 +183,18 @@ fn launch_bundled_default(
         "launching the bundled default App through {}",
         executable.display()
     ));
-    let output = log.stderr().ok_or_else(|| {
-        format!(
-            "could not open entrypoint log for game launch: {}",
-            log.path.display()
-        )
-    })?;
+    let output = log.stderr();
     let mut command = Command::new(&executable);
     command
         .args(["launch", "bundled-default"])
         .current_dir(product_root)
         .env("VAPOR_HOME", vapor_home)
         .env("VAPOR_PRODUCT_ROOT", product_root)
-        .stdout(output.try_clone().map_err(|error| error.to_string())?)
-        .stderr(output);
+        .stdout(match &output {
+            Some(output) => Stdio::from(output.try_clone().map_err(|error| error.to_string())?),
+            None => Stdio::null(),
+        })
+        .stderr(output.map(Stdio::from).unwrap_or_else(Stdio::null));
     #[cfg(windows)]
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
@@ -503,7 +501,10 @@ include!("entrypoint/log.rs");
 
 #[cfg(test)]
 mod launch_mode_tests {
-    use super::{gui_arguments, host_runtime_target, mode_binary_name, starts_gui, vapor_binary};
+    use super::{
+        gui_arguments, host_runtime_target, mode_binary_name, resolve_vapor_home,
+        selected_vapor_home_from_root, starts_gui, vapor_binary,
+    };
     use std::ffi::OsString;
 
     #[test]
@@ -571,5 +572,105 @@ mod launch_mode_tests {
                     .join(name)
             );
         }
+    }
+
+    #[test]
+    fn selected_root_resolves_the_active_standalone_release() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "vapor-entrypoint-selected-root-{}-{nonce}",
+            std::process::id()
+        ));
+        let products = vapor_product_layout::StandaloneProductLayout::from_vapor_root(root.clone());
+        let release = products.release_root("0.5.0-pre-alpha-0.1.6").unwrap();
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("Vapor-Home.toml"),
+            "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+        )
+        .unwrap();
+        std::fs::write(products.active_version_path(), "0.5.0-pre-alpha-0.1.6\n").unwrap();
+
+        assert_eq!(selected_vapor_home_from_root(&root), Some(release.clone()));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missing_selected_release_does_not_discover_another_install() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "vapor-entrypoint-no-release-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+
+        assert_eq!(resolve_vapor_home(None, Some(&root)), None);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selected_root_active_release_overrides_an_ambient_vapor_home() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "vapor-entrypoint-no-split-root-{}-{nonce}",
+            std::process::id()
+        ));
+        let products = vapor_product_layout::StandaloneProductLayout::from_vapor_root(root.clone());
+        let active = products.release_root("0.5.0-pre-alpha-0.1.6").unwrap();
+        let stale = products.release_root("0.5.0-pre-alpha-0.1.5").unwrap();
+        for release in [&active, &stale] {
+            std::fs::create_dir_all(release).unwrap();
+            std::fs::write(
+                release.join("Vapor-Home.toml"),
+                "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(products.active_version_path(), "0.5.0-pre-alpha-0.1.6\n").unwrap();
+
+        assert_eq!(resolve_vapor_home(Some(&stale), Some(&root)), Some(active));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn selected_root_rejects_a_symlinked_active_release() {
+        use std::os::unix::fs::symlink;
+
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "vapor-entrypoint-symlinked-release-{}-{nonce}",
+            std::process::id()
+        ));
+        let products = vapor_product_layout::StandaloneProductLayout::from_vapor_root(root.clone());
+        let actual = products.release_root("0.5.0-pre-alpha-0.1.6").unwrap();
+        let linked = products.release_root("0.5.0-pre-alpha-0.1.5").unwrap();
+        std::fs::create_dir_all(&actual).unwrap();
+        std::fs::write(
+            actual.join("Vapor-Home.toml"),
+            "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+        )
+        .unwrap();
+        symlink(&actual, &linked).unwrap();
+        std::fs::write(products.active_version_path(), "0.5.0-pre-alpha-0.1.5\n").unwrap();
+
+        assert_eq!(selected_vapor_home_from_root(&root), None);
+
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

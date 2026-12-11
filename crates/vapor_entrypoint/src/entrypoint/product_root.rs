@@ -20,66 +20,69 @@ fn discover_product_root(executable: &Path) -> Option<PathBuf> {
 }
 
 fn discover_vapor_home() -> Option<PathBuf> {
-    if let Some(explicit) = env::var_os("VAPOR_HOME").filter(|value| !value.is_empty()) {
-        let explicit = PathBuf::from(explicit);
-        if is_vapor_home(&explicit) {
-            return fs::canonicalize(explicit).ok();
-        }
-    }
-
-    if let Some(user_home) = user_home_directory() {
-        let default_home = PathBuf::from(user_home).join("Vapor");
-        if is_vapor_home(&default_home) {
-            return fs::canonicalize(default_home).ok();
-        }
-    }
-
-    let executable_name = if cfg!(windows) { "vapor.exe" } else { "vapor" };
-    env::var_os("PATH")
-        .into_iter()
-        .flat_map(|paths| env::split_paths(&paths).collect::<Vec<_>>())
-        .map(|directory| directory.join(executable_name))
-        .filter(|executable| executable.is_file())
-        .filter_map(|executable| vapor_home_from_executable(&executable))
-        .find(|home| is_vapor_home(home))
-        .and_then(|home| fs::canonicalize(home).ok())
+    let root = vapor_product_layout::vapor_root();
+    resolve_vapor_home(None, root.as_deref())
 }
 
-fn user_home_directory() -> Option<OsString> {
-    #[cfg(windows)]
-    {
-        env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"))
-    }
-    #[cfg(not(windows))]
-    {
-        env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"))
-    }
+fn resolve_vapor_home(
+    _ambient_vapor_home: Option<&Path>,
+    selected_root: Option<&Path>,
+) -> Option<PathBuf> {
+    selected_root.and_then(selected_vapor_home_from_root)
 }
 
-fn vapor_home_from_executable(executable: &Path) -> Option<PathBuf> {
-    let directory = executable.parent()?;
-    if directory.file_name().is_some_and(|name| name == "bin") {
-        return directory.parent().map(Path::to_path_buf);
+fn selected_vapor_home_from_root(root: &Path) -> Option<PathBuf> {
+    let products =
+        vapor_product_layout::StandaloneProductLayout::from_vapor_root(root.to_path_buf());
+    let active_version = products.active_version().ok()??;
+    let release = products.release_root(&active_version).ok()?;
+    let releases = products.releases_root();
+    let apps = products.root().parent()?;
+    for directory in [apps, products.root(), releases.as_path(), release.as_path()] {
+        let metadata = fs::symlink_metadata(directory).ok()?;
+        if is_link_or_reparse_point(&metadata) || !metadata.is_dir() {
+            return None;
+        }
     }
-    if directory
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "bin")
-    {
-        return directory.parent()?.parent().map(Path::to_path_buf);
+    let canonical_releases = releases.canonicalize().ok()?;
+    let release = release
+        .canonicalize()
+        .ok()
+        .filter(|release| release.starts_with(&canonical_releases))?;
+    if !is_vapor_home(&release) {
+        return None;
     }
-    None
+    Some(release)
 }
 
 fn is_vapor_home(path: &Path) -> bool {
-    if !path.join("Vapor-Home.toml").is_file() {
+    let marker_path = path.join("Vapor-Home.toml");
+    let Ok(marker_metadata) = fs::symlink_metadata(&marker_path) else {
+        return false;
+    };
+    if is_link_or_reparse_point(&marker_metadata) || !marker_metadata.is_file() {
         return false;
     }
-    let Ok(marker) = fs::read_to_string(path.join("Vapor-Home.toml")) else {
+    let Ok(marker) = fs::read_to_string(marker_path) else {
         return false;
     };
     marker.lines().any(|line| line.trim() == "[vapor]")
         && marker.lines().any(|line| line.trim() == "schema = 1")
+}
+
+fn is_link_or_reparse_point(metadata: &fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        return metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 fn runtime_bin_directory(vapor_home: &Path) -> PathBuf {
@@ -118,7 +121,12 @@ fn show_user_error(title: &str, message: &str) {
             .collect();
         #[link(name = "user32")]
         unsafe extern "system" {
-            fn MessageBoxW(window: *mut std::ffi::c_void, text: *const u16, caption: *const u16, kind: u32) -> i32;
+            fn MessageBoxW(
+                window: *mut std::ffi::c_void,
+                text: *const u16,
+                caption: *const u16,
+                kind: u32,
+            ) -> i32;
         }
         // The entrypoint is a GUI-subsystem binary launched by Steam, so
         // stderr alone would leave the player with no actionable message.
@@ -130,7 +138,10 @@ fn show_user_error(title: &str, message: &str) {
     #[cfg(target_os = "linux")]
     {
         for (program, arguments) in [
-            ("zenity", vec!["--error", "--title", title, "--text", message]),
+            (
+                "zenity",
+                vec!["--error", "--title", title, "--text", message],
+            ),
             ("kdialog", vec!["--title", title, "--error", message]),
         ] {
             if Command::new(program).args(arguments).status().is_ok() {
