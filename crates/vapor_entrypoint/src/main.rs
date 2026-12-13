@@ -221,8 +221,7 @@ fn launch_standalone_creator(log: &mut EntryLog) -> Result<ExitStatus, String> {
         command
             .arg("chooser")
             .current_dir(layout.root())
-            .env_remove("VAPOR_HOME")
-            .env_remove("VAPOR_USER_DATA_ROOT");
+            .env_remove("VAPOR_HOME");
         #[cfg(windows)]
         command.creation_flags(0x08000000); // CREATE_NO_WINDOW
 

@@ -14,11 +14,10 @@ The eventual Vapor-owned launch choices for a mounted Loo-Cast product are:
 | Create with Vapor | `bin/x86_64-unknown-linux-gnu/vapor-entrypoint creator` | `bin\x86_64-pc-windows-gnullvm\vapor-entrypoint.exe creator` |
 
 The direct route starts the shared Client service and asks Vapor to launch the
-default composition. Creator resolves the active release under Vapor User Data
-and starts its chooser without inheriting the Steam payload's `VAPOR_HOME`; if
-there is no active release, it opens the Downloads page. Before handoff it also
-clears any inherited `VAPOR_USER_DATA_ROOT`, so the installed Vapor resolves its
-own canonical data root. The bundled chooser route remains for local
+default composition. Creator resolves the active release under the selected
+Vapor root and starts its chooser without inheriting the Steam payload's
+`VAPOR_HOME`; if there is no active release, it opens the Downloads page. The
+bundled chooser route remains for local
 development and recovery; the Steam depot omits the chooser and creator GUI
 binaries.
 
@@ -28,11 +27,11 @@ binaries.
 <Vapor home>
 └── bin/<target>/vapor-entrypoint[.exe]
     ├── (no arguments) -> vapor[.exe] launch default
-    └── creator -> Vapor User Data/apps/vapor/active release chooser
+    └── creator -> <Vapor root>/apps/vapor/active release chooser
         └── no active release -> https://vapor.ghf-studios.site/downloads
 ```
 
-Entrypoint logs go to `<Vapor User Data>/logs/entrypoint.log`.
+Entrypoint logs go to `<Vapor root>/logs/entrypoint.log`.
 
 This project owns app-root discovery, game and creator handoff, terminal
 recovery launches, argument forwarding, and entrypoint logging. The Steam
