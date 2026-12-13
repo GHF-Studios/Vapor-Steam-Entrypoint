@@ -162,8 +162,8 @@ fn platform_script(app_root: &Path) -> PathBuf {
     }
 }
 
-fn user_data_root() -> Option<PathBuf> {
-    vapor_product_layout::user_data_root()
+fn vapor_root() -> Option<PathBuf> {
+    vapor_product_layout::vapor_root()
 }
 
 #[cfg(windows)]

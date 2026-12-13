@@ -220,7 +220,7 @@ fn linux_child_path(vapor_home: &Path) -> String {
 
 #[cfg(target_os = "linux")]
 fn is_raw_app_tool_path(app_root: &Path, path: &Path) -> bool {
-    [Some(app_root.to_path_buf()), user_data_root()]
+    [Some(app_root.to_path_buf()), vapor_root()]
         .into_iter()
         .flatten()
         .any(|root| {

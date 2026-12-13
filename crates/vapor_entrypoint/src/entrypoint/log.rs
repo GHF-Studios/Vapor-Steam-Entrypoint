@@ -5,7 +5,7 @@ struct EntryLog {
 
 impl EntryLog {
     fn open() -> Self {
-        Self::open_at(user_data_root().as_deref())
+        Self::open_at(vapor_root().as_deref())
     }
 
     fn open_at(root: Option<&Path>) -> Self {
