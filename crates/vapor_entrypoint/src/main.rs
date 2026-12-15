@@ -207,7 +207,7 @@ fn launch_bundled_default(
 
 fn launch_standalone_creator(log: &mut EntryLog) -> Result<ExitStatus, String> {
     let layout = vapor_product_layout::StandaloneProductLayout::discover()
-        .ok_or_else(|| "could not determine Vapor User Data location".to_owned())?;
+        .ok_or_else(|| "could not determine the selected Vapor root".to_owned())?;
     let entrypoint = layout
         .active_entrypoint()
         .map_err(|error| format!("could not resolve the installed Vapor release: {error}"))?;
