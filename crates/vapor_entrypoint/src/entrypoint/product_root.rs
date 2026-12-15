@@ -66,8 +66,11 @@ fn is_vapor_home(path: &Path) -> bool {
     let Ok(marker) = fs::read_to_string(marker_path) else {
         return false;
     };
-    marker.lines().any(|line| line.trim() == "[vapor]")
+    marker.lines().any(|line| line.trim() == "[home]")
         && marker.lines().any(|line| line.trim() == "schema = 1")
+        && marker
+            .lines()
+            .any(|line| line.trim() == "product = \"ghf-studios/vapor\"")
 }
 
 fn is_link_or_reparse_point(metadata: &fs::Metadata) -> bool {

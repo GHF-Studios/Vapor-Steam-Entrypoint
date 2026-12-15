@@ -588,12 +588,37 @@ mod launch_mode_tests {
         std::fs::create_dir_all(&release).unwrap();
         std::fs::write(
             release.join("Vapor-Home.toml"),
-            "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+            "schema = 1\n\n[home]\nproduct = \"ghf-studios/vapor\"\n",
         )
         .unwrap();
         std::fs::write(products.active_version_path(), "0.5.0-pre-alpha-0.1.6\n").unwrap();
 
         assert_eq!(selected_vapor_home_from_root(&root), Some(release.clone()));
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selected_root_rejects_retired_home_identity() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "vapor-entrypoint-retired-home-{}-{nonce}",
+            std::process::id()
+        ));
+        let products = vapor_product_layout::StandaloneProductLayout::from_vapor_root(root.clone());
+        let release = products.release_root("0.5.0-pre-alpha-0.1.6").unwrap();
+        std::fs::create_dir_all(&release).unwrap();
+        std::fs::write(
+            release.join("Vapor-Home.toml"),
+            "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+        )
+        .unwrap();
+        std::fs::write(products.active_version_path(), "0.5.0-pre-alpha-0.1.6\n").unwrap();
+
+        assert_eq!(selected_vapor_home_from_root(&root), None);
 
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -632,7 +657,7 @@ mod launch_mode_tests {
             std::fs::create_dir_all(release).unwrap();
             std::fs::write(
                 release.join("Vapor-Home.toml"),
-                "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+                "schema = 1\n\n[home]\nproduct = \"ghf-studios/vapor\"\n",
             )
             .unwrap();
         }
@@ -662,7 +687,7 @@ mod launch_mode_tests {
         std::fs::create_dir_all(&actual).unwrap();
         std::fs::write(
             actual.join("Vapor-Home.toml"),
-            "schema = 1\n\n[vapor]\nid = \"ghf-studios/vapor-home\"\n",
+            "schema = 1\n\n[home]\nproduct = \"ghf-studios/vapor\"\n",
         )
         .unwrap();
         symlink(&actual, &linked).unwrap();
